@@ -16,14 +16,31 @@ const src = /\nfunction applyLang\(\) \{\n[\s\S]*?\n\}\n/.exec(APP)?.[0];
 const langButtons = [...HTML.matchAll(/<button data-l="(\w+)"/g)].map(m => m[1]);
 const dataI = [...HTML.matchAll(/data-i="(\w+)"[^>]*>([^<]*)</g)].map(m => ({ key: m[1], text: m[2] }));
 const htmlTitle = /<title>([^<]*)<\/title>/.exec(HTML)[1];
+// <meta> tags applyLang keeps in step with the language, with their static (zh) content.
+const META = {
+  'meta[name="description"]': 'metaDesc',
+  'meta[property="og:title"]': 'metaTitle',
+  'meta[property="og:description"]': 'metaShare',
+  'meta[name="twitter:title"]': 'metaTitle',
+  'meta[name="twitter:description"]': 'metaShare',
+};
+const metaTag = sel => {
+  const [, attr, val] = /^meta\[(\w+)="([^"]+)"\]$/.exec(sel);
+  const m = HTML.match(new RegExp(`<meta ${attr}="${val}" content="([^"]*)"`));
+  assert.ok(m, 'index.html has no ' + sel);
+  return m[1];
+};
 
 function fakeDoc() {
   const attrs = () => { const a = {}; return { a, setAttribute: (k, v) => { a[k] = String(v); } }; };
   const buttons = langButtons.map(l => ({ dataset: { l }, ...attrs() }));
   const nodes = dataI.map(({ key, text }) => ({ dataset: { i: key }, textContent: text }));
+  const metas = Object.fromEntries(Object.keys(META).map(sel => [sel, metaTag(sel)]));
   const doc = {
     documentElement: { lang: /<html lang="([^"]+)"/.exec(HTML)[1] },
     title: htmlTitle,
+    metas,
+    querySelector: sel => sel in META ? { setAttribute: (k, v) => { assert.equal(k, 'content'); metas[sel] = v; } } : assert.fail('unexpected selector ' + sel),
     querySelectorAll: sel => sel === '#langs button' ? buttons : sel === '[data-i]' ? nodes : assert.fail('unexpected selector ' + sel),
   };
   return { doc, buttons, nodes };
@@ -62,4 +79,32 @@ test('applyLang: switching back and forth leaves no text from the previous langu
   for (const l of ['ja', 'en', 'zh', 'ja']) apply(l, doc);
   assert.equal(doc.documentElement.lang, 'ja');
   for (const n of nodes) assert.equal(n.textContent, I18N.ja[n.dataset.i]);
+});
+
+test('applyLang: description, og and twitter tags follow the language', () => {
+  for (const sel of Object.keys(META)) {
+    const { doc } = fakeDoc();
+    apply('zh', doc);
+    assert.equal(doc.metas[sel], metaTag(sel), 'zh should match the static tag: ' + sel);
+  }
+  for (const l of ['en', 'ja']) {
+    const { doc } = fakeDoc();
+    apply(l, doc);
+    for (const sel of Object.keys(META)) {
+      assert.equal(doc.metas[sel], I18N[l][META[sel]], `${l} ${sel}`);
+      assert.notEqual(doc.metas[sel], metaTag(sel), `${l} ${sel} still the zh text`);
+    }
+  }
+  // og:title / twitter:title and og:description / twitter:description must not drift apart
+  const { doc } = fakeDoc();
+  for (const l of langButtons) {
+    apply(l, doc);
+    assert.equal(doc.metas['meta[property="og:title"]'], doc.metas['meta[name="twitter:title"]'], l);
+    assert.equal(doc.metas['meta[property="og:description"]'], doc.metas['meta[name="twitter:description"]'], l);
+  }
+});
+
+test('en meta text has no CJK characters; ja meta text is Japanese', () => {
+  for (const key of ['metaDesc', 'metaTitle', 'metaShare']) assert.doesNotMatch(I18N.en[key], /[\u3040-\u30ff\u4e00-\u9fff]/, 'en.' + key);
+  for (const key of ['metaDesc', 'metaShare']) assert.match(I18N.ja[key], /[\u3040-\u309f]/, 'ja.' + key + ' has no hiragana');
 });

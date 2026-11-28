@@ -4,6 +4,7 @@
 
 ## 未发布
 
+- 网页：切换到 EN / 日 后，description、og 和 twitter 的标题与描述也跟着换（链接预览爬虫仍读 index.html 里的中文静态标签）
 - 网页：实时同步改到 feast.ikxing.com，统计脚本改到 stats.ikxing.com
 - 网页：推送流被服务器断开后，首次重连从等 2s 改为 1s（之前加上查房间的请求约 2.7s 才连回）
 - 网页：`?sync=off` 关闭实时同步（纯链接模式）

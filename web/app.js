@@ -623,6 +623,8 @@ function applyLang() {
   document.querySelectorAll('#langs button').forEach(b => b.setAttribute('aria-pressed', b.dataset.l === LANG));
   document.querySelectorAll('[data-i]').forEach(el => { el.textContent = t(el.dataset.i); });
   document.title = LANG === 'zh' ? '麦麦拼单 · 一个链接，全组拼麦当劳' : LANG === 'ja' ? '麦麦拼单 · リンクひとつで、みんなでマック' : 'mcd-team-feast · One link, lunch for the whole team';
+  // Link-preview crawlers read the static zh tags in index.html; these keep the tags in step with the language for browsers and extensions.
+  for (const [sel, key] of [['meta[name="description"]', 'metaDesc'], ['meta[property="og:title"]', 'metaTitle'], ['meta[property="og:description"]', 'metaShare'], ['meta[name="twitter:title"]', 'metaTitle'], ['meta[name="twitter:description"]', 'metaShare']]) document.querySelector(sel)?.setAttribute('content', t(key));
 }
 $('langs').onclick = e => { const l = e.target.dataset.l; if (!l || l === LANG) return; LANG = l; try { localStorage.feastLang = l; } catch {} applyLang(); show(cur, tab); };
 const THEMES = ['auto', 'light', 'dark', 'gold'];
