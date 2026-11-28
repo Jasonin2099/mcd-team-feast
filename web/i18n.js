@@ -1,6 +1,9 @@
 // 网页文案（中/英/日）。保持短句。
 export const I18N = {
   zh: {
+    metaDesc: '各点各的，自动挑券，人均算到分。1024 程序员节团餐拼单工具，基于麦当劳 MCP。',
+    metaTitle: '麦麦拼单 · mcd-team-feast',
+    metaShare: '一个链接，全组拼麦当劳：各点各的，自动挑券，人均算到分。',
     retry: '重试',
     pendRetry: '未同步，点此重试', pendSending: '同步中',
     memberJoined: '{who} 加入了',
@@ -119,6 +122,9 @@ export const I18N = {
     theme: '外观', thAuto: '跟随系统', thLight: '浅色', thDark: '深色', thGold: '紫金', star: 'Star',
   },
   en: {
+    metaDesc: "Everyone orders their own, the best coupons are picked automatically, and each person's share is calculated to ¥0.01. A group-order tool for the 1024 Programmers' Day team lunch, built on the McDonald's MCP.",
+    metaTitle: "mcd-team-feast · Group McDonald's orders",
+    metaShare: "One link, one group order: everyone picks their own, coupons are chosen automatically, and each person's share is calculated to ¥0.01.",
     retry: 'Retry',
     pendRetry: 'Not synced, tap to retry', pendSending: 'Syncing',
     memberJoined: '{who} joined',
@@ -237,6 +243,9 @@ export const I18N = {
     theme: 'Appearance', thAuto: 'System', thLight: 'Light', thDark: 'Dark', thGold: 'Purple & gold', star: 'Star',
   },
   ja: {
+    metaDesc: '各自が好きなものを注文し、クーポンは自動で選択、一人あたりの負担額は0.01元単位まで計算します。10月24日のプログラマーの日（1024）のチームランチ向け割り勘注文ツールで、マクドナルドの MCP を使っています。',
+    metaTitle: '麦麦拼单 · リンクひとつで、みんなでマック',
+    metaShare: 'リンクひとつでみんなでマック：各自が好きなものを選び、クーポンは自動で選択、一人あたりの負担額は0.01元単位まで計算します。',
     retry: '再試行',
     pendRetry: '未同期・タップで再試行', pendSending: '同期中',
     memberJoined: '{who} さんが参加しました',
