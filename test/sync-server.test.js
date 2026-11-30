@@ -2,8 +2,8 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createServer } from '../server/sync-server.js';
 
-async function withServer(fn) {
-  const s = createServer(); await new Promise(r => s.listen(0, '127.0.0.1', r));
+async function withServer(fn, opts) {
+  const s = createServer(opts); await new Promise(r => s.listen(0, '127.0.0.1', r));
   const base = `http://127.0.0.1:${s.address().port}`;
   const post = async (p, b) => { const r = await fetch(base + p, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(b) }); return [r.status, await r.json()]; };
   try { await fn(base, post); } finally { s.closeAllConnections(); s.close(); }
@@ -53,3 +53,15 @@ test('限流按 X-Real-IP，伪造 CF-Connecting-IP 绕不过去', () => withSer
   assert.equal(last, 429, '换 CF 头仍按同一真实 IP 计数');
   assert.equal(await hit('10.9.9.9', '203.0.113.10'), 200, '其他访客不受影响');
 }));
+
+test('每房间推送流有上限，满了回 429，有人断开后又能连', () => withServer(async (base, post) => {
+  const [, h] = await post('/rooms', { t: 'x', name: 'A' });
+  const [, other] = await post('/rooms', { t: 'y', name: 'B' });
+  const open = async id => { const ctl = new AbortController(); const r = await fetch(`${base}/rooms/${id}/events`, { signal: ctl.signal }); return { status: r.status, ctl, r }; };
+  const a = await open(h.id), b = await open(h.id);
+  assert.equal(a.status, 200); assert.equal(b.status, 200);
+  const c = await open(h.id); assert.equal(c.status, 429); assert.equal((await c.r.json()).error, 'conns');
+  assert.equal((await open(other.id)).status, 200, '别的房间不受影响');
+  a.ctl.abort(); await new Promise(r => setTimeout(r, 100));
+  assert.equal((await open(h.id)).status, 200, '断开一个后空出位置');
+}, { maxConnsPerRoom: 2 }));
