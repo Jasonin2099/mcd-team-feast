@@ -13,7 +13,9 @@ const HOST = process.env.HOST || '127.0.0.1';
 const DATA = process.env.DATA || '';
 const TTL = +process.env.TTL_MS || 24 * 3600e3;
 const ORIGINS = (process.env.ORIGINS || 'https://jasonin2099.github.io').split(',');
-const LIMITS = { rooms: 5000, members: 40, picks: 60, qty: 99, name: 24, title: 40, body: 16384 };
+// conns：每房间同时打开的推送流（SSE）上限。40 人各开两三个标签页也够；
+// 没有这个上限时，知道房间号就能一直开长连接（nginx 只限请求速率，不限并发），把文件描述符耗尽
+const LIMITS = { rooms: 5000, members: 40, picks: 60, qty: 99, name: 24, title: 40, body: 16384, conns: 120 };
 const CODE = /^[A-Za-z0-9_-]{1,24}$/;
 
 const rooms = new Map(); // id -> room
@@ -110,7 +112,7 @@ async function op(r, b) {
   broadcast(r); return [200, { ok: true, rev: r.rev }];
 }
 
-export function createServer() {
+export function createServer({ maxConnsPerRoom = LIMITS.conns } = {}) {
   return http.createServer(async (req, res) => {
     cors(req, res);
     if (req.method === 'OPTIONS') { res.writeHead(204); return res.end(); }
@@ -143,6 +145,7 @@ export function createServer() {
         const mid = u.searchParams.get('mid') || '';
         const key = u.searchParams.get('key') || '';
         const who = r.members[mid] && eq(key, r.members[mid].key) ? mid : null; // 只有带对 key 才算“在线”
+        if ((conns.get(r.id)?.size || 0) >= maxConnsPerRoom) return send(res, 429, { error: 'conns' });
         res.writeHead(200, { 'Content-Type': 'text/event-stream; charset=utf-8', 'Cache-Control': 'no-store', 'X-Accel-Buffering': 'no', Connection: 'keep-alive' });
         res.write('retry: 2000\n\n');
         const c = { res, mid: who };
