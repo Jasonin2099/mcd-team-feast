@@ -32,6 +32,19 @@ test('推送静默：超时后兜底拉全量，发现落后就重连', async ()
   r.watchdog(); await new Promise(x => setTimeout(x, 10));
   assert.equal(r.state.rev, 7); assert.ok(FakeES.all.length > n); r.close();
 });
+test('心跳 ping 让空闲但正常的连接保持「已同步」，不会开始轮询', async () => {
+  const { PING_MS } = await import('../server/sync-server.js');
+  assert.ok(Room.STALE_MS >= 2 * PING_MS, 'STALE_MS 至少是服务器心跳间隔的两倍');
+  let polls = 0; const realFetch = globalThis.fetch;
+  globalThis.fetch = async (...a) => { polls++; return realFetch(...a); };
+  try {
+    const r = new Room('abcdefgh'); r.connect(); const es = FakeES.all.at(-1); es.emit('state', st(2));
+    // 过了一个心跳间隔，没有新状态，只收到 ping
+    r.lastMsg = Date.now() - PING_MS; es.emit('ping', {});
+    r.lastPoll = 0; r.watchdog(); await new Promise(x => setTimeout(x, 10));
+    assert.equal(polls, 0); assert.equal(r.status, 'live'); r.close();
+  } finally { globalThis.fetch = realFetch; }
+});
 test('断线重连退避：首次 1s，之后翻倍，封顶 15s', async () => {
   assert.deepEqual([1, 2, 3, 4, 5, 6].map(Room.retryDelay), [1000, 2000, 4000, 8000, 15000, 15000]);
   // 复现：服务器关掉推送流后，第一次重连排在多久之后

@@ -65,3 +65,21 @@ test('每房间推送流有上限，满了回 429，有人断开后又能连', (
   a.ctl.abort(); await new Promise(r => setTimeout(r, 100));
   assert.equal((await open(h.id)).status, 200, '断开一个后空出位置');
 }, { maxConnsPerRoom: 2 }));
+
+test('空闲房间的推送流定时发 ping 事件（带 data，浏览器才会派发），不是注释行', { timeout: 5000 }, () => withServer(async (base, post) => {
+  const [, h] = await post('/rooms', { t: 'x', name: 'A' });
+  const ctl = new AbortController();
+  const res = await fetch(`${base}/rooms/${h.id}/events?mid=${h.mid}&key=${h.key}`, { signal: ctl.signal });
+  const rd = res.body.getReader(); let buf = ''; const events = [];
+  // 按 EventSource 的规则解析：只有带 data 的块才会派发；注释行（以 : 开头）不会
+  while (!events.includes('ping')) {
+    const { value } = await rd.read(); buf += new TextDecoder().decode(value);
+    let i; while ((i = buf.indexOf('\n\n')) >= 0) {
+      const lines = buf.slice(0, i).split('\n'); buf = buf.slice(i + 2);
+      if (!lines.some(l => l.startsWith('data:'))) continue;
+      events.push((lines.find(l => l.startsWith('event:')) || 'event: message').slice(6).trim());
+    }
+  }
+  assert.deepEqual(events.slice(0, 2), ['state', 'ping']);
+  ctl.abort();
+}, { pingMs: 30 }));
