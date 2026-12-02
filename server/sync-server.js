@@ -17,6 +17,10 @@ const ORIGINS = (process.env.ORIGINS || 'https://jasonin2099.github.io').split('
 // 没有这个上限时，知道房间号就能一直开长连接（nginx 只限请求速率，不限并发），把文件描述符耗尽
 const LIMITS = { rooms: 5000, members: 40, picks: 60, qty: 99, name: 24, title: 40, body: 16384, conns: 120 };
 const CODE = /^[A-Za-z0-9_-]{1,24}$/;
+// 心跳：每 15s 发一个 `event: ping`（带 data，EventSource 才会派发）。网页 STALE_MS 内收不到任何事件就每 5s 轮询一次；
+// 之前心跳是注释行（`: hb`），浏览器不派发，空闲但正常的房间里每个人 10s 后都开始每 5s 轮询，
+// 同一办公室 NAT 后十几个人就会撞上 nginx 每 IP 180 次/分钟的限速，连点单也会被 429
+export const PING_MS = 15e3;
 
 const rooms = new Map(); // id -> room
 const conns = new Map(); // id -> Set<{res, mid}>
@@ -112,7 +116,7 @@ async function op(r, b) {
   broadcast(r); return [200, { ok: true, rev: r.rev }];
 }
 
-export function createServer({ maxConnsPerRoom = LIMITS.conns } = {}) {
+export function createServer({ maxConnsPerRoom = LIMITS.conns, pingMs = PING_MS } = {}) {
   return http.createServer(async (req, res) => {
     cors(req, res);
     if (req.method === 'OPTIONS') { res.writeHead(204); return res.end(); }
@@ -153,7 +157,7 @@ export function createServer({ maxConnsPerRoom = LIMITS.conns } = {}) {
         conns.get(r.id).add(c);
         const wasOnline = who && [...conns.get(r.id)].filter(x => x.mid === who).length > 1;
         if (who && !wasOnline) broadcast(r); else res.write(`event: state\ndata: ${JSON.stringify(publicState(r))}\n\n`);
-        const hb = setInterval(() => res.write(': hb\n\n'), 20e3);
+        const hb = setInterval(() => res.write('event: ping\ndata: {}\n\n'), pingMs);
         req.on('close', () => {
           clearInterval(hb); const set = conns.get(r.id); set?.delete(c);
           if (who && rooms.has(r.id) && ![...(set || [])].some(x => x.mid === who)) broadcast(r);

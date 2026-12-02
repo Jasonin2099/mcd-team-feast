@@ -22,13 +22,14 @@ export async function createRoom({ t, name, picks }) {
 }
 
 export class Room extends EventTarget {
-  static STALE_MS = 10000; static POLL_MS = 5000; static PENDING_MS = 10000;
+  // STALE_MS 要比服务器心跳（PING_MS 15s）长出一截，否则空闲但正常的连接也会开始轮询
+  static STALE_MS = 35000; static POLL_MS = 5000; static PENDING_MS = 10000;
   constructor(id) { super(); this.id = id; this.creds = loadCreds(id); this.state = null; this.status = 'connecting'; this.es = null; this.tries = 0; this.pending = null; this.pendingTimer = 0; }
   get isHost() { return !!this.creds?.hostKey; }
   get me() { return this.state?.members.find(m => m.mid === this.creds?.mid) || null; }
   set(st) { this.status = st; this.dispatchEvent(new Event('status')); }
   // 订阅：打开房间即连 SSE；断线指数退避重连；回前台/网络恢复立刻重连并拉一次全量。
-  // 兜底：STALE_MS 内没收到任何推送，就每 POLL_MS 拉一次全量；拉到更新的版本说明推送流静默断了，立刻重连。
+  // 兜底：STALE_MS 内没收到任何推送（state 或心跳 ping），就每 POLL_MS 拉一次全量；拉到更新的版本说明推送流静默断了，立刻重连。
   connect() {
     this.close(false);
     if (this.status !== 'connecting') this.set(this.state ? 'reconnecting' : 'connecting');
