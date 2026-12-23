@@ -28,7 +28,11 @@ let dirty = false;
 
 const id = n => randomBytes(n).toString('base64url');
 const clean = (s, n) => String(s ?? '').replace(/[\u0000-\u001f\u007f]/g, '').trim().slice(0, n);
-const eq = (a, b) => typeof a === 'string' && typeof b === 'string' && a.length === b.length && timingSafeEqual(Buffer.from(a), Buffer.from(b));
+const eq = (a, b) => {
+  if (typeof a !== 'string' || typeof b !== 'string') return false;
+  const x = Buffer.from(a), y = Buffer.from(b);
+  return x.length === y.length && timingSafeEqual(x, y);
+};
 
 function load() {
   if (!DATA) return;
@@ -65,9 +69,13 @@ function cors(req, res) {
 const send = (res, code, obj) => { res.writeHead(code, { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store' }); res.end(JSON.stringify(obj)); };
 function body(req) {
   return new Promise((ok, no) => {
-    let s = ''; req.setEncoding('utf8');
-    req.on('data', d => { s += d; if (s.length > LIMITS.body) { no(new Error('too large')); req.destroy(); } });
-    req.on('end', () => { try { ok(s ? JSON.parse(s) : {}); } catch { no(new Error('bad json')); } });
+    let s = '', n = 0, done = false; req.setEncoding('utf8');
+    req.on('data', d => {
+      if (done) return;
+      n += Buffer.byteLength(d); s += d;
+      if (n > LIMITS.body) { done = true; no(new Error('too large')); }
+    });
+    req.on('end', () => { if (done) return; done = true; try { ok(s ? JSON.parse(s) : {}); } catch { no(new Error('bad json')); } });
   });
 }
 // 简单限流：每 IP 每分钟 240 次写
@@ -165,7 +173,7 @@ export function createServer({ maxConnsPerRoom = LIMITS.conns, pingMs = PING_MS 
         return;
       }
       send(res, 405, { error: 'method' });
-    } catch (e) { send(res, 400, { error: e.message }); }
+    } catch (e) { if (!res.headersSent) send(res, 400, { error: e.message }); if (!req.readableEnded) req.destroy(); }
   });
 }
 
