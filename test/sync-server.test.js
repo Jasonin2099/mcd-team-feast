@@ -66,6 +66,51 @@ test('每房间推送流有上限，满了回 429，有人断开后又能连', (
   assert.equal((await open(h.id)).status, 200, '断开一个后空出位置');
 }, { maxConnsPerRoom: 2 }));
 
+test('多字节 key / hostKey 与真 key 字符数相同：/op 回 403，/events 当匿名旁观且不回 400', () => withServer(async (base, post) => {
+  const [, h] = await post('/rooms', { t: 'x', name: 'A' });
+  const fakeKey = '中'.repeat(h.key.length), fakeHost = '中'.repeat(h.hostKey.length);
+  assert.equal(fakeKey.length, h.key.length); assert.notEqual(Buffer.byteLength(fakeKey), Buffer.byteLength(h.key));
+  assert.equal(fakeHost.length, h.hostKey.length); assert.notEqual(Buffer.byteLength(fakeHost), Buffer.byteLength(h.hostKey));
+  let [code, j] = await post(`/rooms/${h.id}/op`, { op: 'rename', mid: h.mid, key: fakeKey, name: 'B' });
+  assert.equal(code, 403); assert.equal(j.error, 'auth');
+  [code, j] = await post(`/rooms/${h.id}/op`, { op: 'lock', hostKey: fakeHost });
+  assert.equal(code, 403); assert.equal(j.error, 'host');
+  const ctl = new AbortController();
+  const res = await fetch(`${base}/rooms/${h.id}/events?mid=${encodeURIComponent(h.mid)}&key=${encodeURIComponent(fakeKey)}`, { signal: ctl.signal });
+  assert.equal(res.status, 200);
+  const rd = res.body.getReader(); let buf = '';
+  for (;;) {
+    const i = buf.indexOf('\n\n');
+    if (i >= 0) {
+      const ev = buf.slice(0, i); buf = buf.slice(i + 2);
+      const d = ev.split('\n').find(l => l.startsWith('data: '));
+      if (d) { const s = JSON.parse(d.slice(6)); assert.equal(s.members[0].online, false, '错 key 不当在线成员'); break; }
+      continue;
+    }
+    const { value } = await rd.read(); buf += new TextDecoder().decode(value);
+  }
+  ctl.abort();
+}));
+
+test('请求体按 UTF-8 字节限制 16KB，超出回 400 而不是断开连接', () => withServer(async base => {
+  const postRaw = async body => {
+    try {
+      const r = await fetch(base + '/rooms', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body });
+      return [r.status, await r.json().catch(() => ({}))];
+    } catch (e) { return [0, { error: e.cause?.code || e.message }]; }
+  };
+  const ascii = JSON.stringify({ t: 'x', name: 'A', pad: 'a'.repeat(20000) });
+  assert.ok(Buffer.byteLength(ascii) > 16384);
+  let [code, j] = await postRaw(ascii);
+  assert.equal(code, 400); assert.equal(j.error, 'too large');
+  const multi = JSON.stringify({ t: 'x', name: 'A', pad: '中'.repeat(6000) });
+  assert.ok(multi.length <= 16384 && Buffer.byteLength(multi) > 16384, '字符数未超、字节数超过 16KB');
+  [code, j] = await postRaw(multi);
+  assert.equal(code, 400); assert.equal(j.error, 'too large');
+  [code] = await postRaw(JSON.stringify({ t: '下午茶', name: '老王' }));
+  assert.equal(code, 200, '未超限的多字节请求仍可创建房间');
+}));
+
 test('空闲房间的推送流定时发 ping 事件（带 data，浏览器才会派发），不是注释行', { timeout: 5000 }, () => withServer(async (base, post) => {
   const [, h] = await post('/rooms', { t: 'x', name: 'A' });
   const ctl = new AbortController();
