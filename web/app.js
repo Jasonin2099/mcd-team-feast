@@ -4,7 +4,7 @@ import { mergeItems, bestCoupons, splitBill, addPick } from '../src/feast.js';
 import { renderSVG, fontCSS, FONT_FILES } from '../src/card-core.js?v=20261016i';
 import { I18N } from './i18n.js?v=20261016i';
 import { pickSign, signContext, cleanSign, candidates } from '../src/signatures.js?v=20261016i';
-import { Room, createRoom, SYNC_URL } from './sync.js?v=20261023b';
+import { Room, createRoom, SYNC_URL, shouldStartLiveRoom } from './sync.js?v=20261227a';
 import qrcode from './vendor/qrcode.js';
 import { clip } from './text.js?v=20261018x';
 import { ICONS as RC_IC, BTN_ICON, receiptHTML, exportReceipt, rcFilename } from './room-receipt.js?v=20261018x';
@@ -252,7 +252,7 @@ function renderOrder() {
   const counts = Object.fromEntries(state.p.filter(x => x[0] === me).map(x => [x[1], x[2]]));
   $('appbody').innerHTML = `<div class="order-grid">
   <div class="card a-team">
-    <div class="card-h"><h3>${esc(t('teamT'))}</h3><span class="chip conn" id="modeChip" role="status">${esc(t(SYNC_URL ? 'st_connecting' : 'st_offline'))}</span></div>
+    <div class="card-h"><h3>${esc(t('teamT'))}</h3><span class="chip conn" id="modeChip" role="status">${esc(t(SYNC_URL && shouldStartLiveRoom(me, state.p) ? 'st_connecting' : 'st_offline'))}</span></div>
     <div class="row">
       <label class="field"><span>${esc(t('teamName'))}</span><input type="text" id="fTitle" maxlength="40" value="${esc(state.t)}"></label>
       <label class="field"><span>${esc(t('organizer'))}</span><input type="text" id="fOrg" maxlength="24" value="${esc(state.o)}"></label>
@@ -353,7 +353,7 @@ let liveStart = 0;
 // 实时同步默认开启：有昵称就自动建房间，失败则保留本地并在下次操作时重试
 let liveBusy = false, liveFailAt = 0;
 async function autoLive(force = false) {
-  if (room || liveBusy || !SYNC_URL || !(me || '').trim() || (!force && Date.now() - liveFailAt < 5000)) return;
+  if (room || liveBusy || !SYNC_URL || !shouldStartLiveRoom(me, state?.p) || (!force && Date.now() - liveFailAt < 5000)) return;
   liveBusy = true; liveFailAt = 0; liveStart = Date.now(); if ($('listCard')) renderList(); schedulePendCheck(liveStart);
   try { await goLive(); } catch (e) { liveFailAt = Date.now(); const c = $('modeChip'); if (c) { c.className = 'chip warn'; c.textContent = t('st_reconnecting'); } console.warn('[feast] auto live failed', e); toast(e.message); if ($('listCard')) renderList(); }
   finally { liveBusy = false; }

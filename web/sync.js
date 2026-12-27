@@ -2,6 +2,12 @@
 // 同步服务地址：?sync= 参数 > window.FEAST_SYNC_URL > <meta name="feast-sync"> ；自建时改这里即可
 // ?sync=off 关闭实时同步，只用链接分享（离线演示、QA 不碰线上服务）
 export const SYNC_URL = (() => { try { const q = new URLSearchParams(location.search).get('sync'); if (q === 'off') return ''; return (q || globalThis.FEAST_SYNC_URL || document.querySelector('meta[name="feast-sync"]')?.content || '').replace(/\/+$/, ''); } catch { return ''; } })();
+// 建房只能带上自己的点单。链接/示例里还有别人的菜时如果自动开房，其他人的选择会被房间状态盖掉。
+export function shouldStartLiveRoom(me, picks) {
+  const name = String(me || '').trim();
+  if (!name) return false;
+  return !(picks || []).some(p => p && p[0] !== name);
+}
 const ck = id => 'feastRoom:' + id;
 export const loadCreds = id => { try { return JSON.parse(localStorage.getItem(ck(id)) || 'null'); } catch { return null; } };
 export const saveCreds = (id, c) => { try { localStorage.setItem(ck(id), JSON.stringify(c)); } catch {} };

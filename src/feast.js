@@ -35,8 +35,13 @@ export function usableCoupons(items, coupons) {
   return coupons.filter(c => c.type !== 'item' || [c.itemCode, ...(c.itemCodes || [])].some(code => codes.has(code)));
 }
 
+// 同一 couponId 的多张券码是多张可用券；分组后若不拆开，搜索时只会用到第一张
+export function expandCouponCodes(coupons) {
+  return coupons.flatMap(c => !c.codes?.length ? [c] : c.codes.map(code => ({ ...c, codes: [code] })));
+}
+
 export async function bestCoupons(priceFn, items, allCoupons, maxSize = 3) {
-  const coupons = usableCoupons(items, allCoupons);
+  const coupons = expandCouponCodes(usableCoupons(items, allCoupons));
   const combos = [[]];
   const rec = (start, cur) => {
     for (let i = start; i < coupons.length; i++) {

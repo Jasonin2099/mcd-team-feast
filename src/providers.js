@@ -79,16 +79,33 @@ export function normalizeCoupons(r) {
   return [...groups.values()];
 }
 
+const couponTargets = c => {
+  const codes = [...(c.itemCodes || [])];
+  if (c.itemCode && !codes.includes(String(c.itemCode))) codes.push(String(c.itemCode));
+  return codes;
+};
+
 // 把券挂到对应商品行：拆出 1 份带 couponId/couponCode 的商品
+// 一张券可对应多个商品时，按列表顺序贪心会把后面更窄的券挤掉；这里回溯，只要存在可行挂法就找出来
 export function buildPriceItems(items, coupons = []) {
-  const lines = items.map(i => ({ productCode: i.code, quantity: i.qty }));
-  for (const c of coupons) {
-    const line = lines.find(l => !l.couponId && c.itemCodes?.includes(l.productCode) && l.quantity >= 1);
-    if (!line) return null;
-    line.quantity -= 1;
-    lines.push({ productCode: line.productCode, quantity: 1, couponId: c.id, ...(c.codes?.[0] ? { couponCode: c.codes[0] } : {}) });
-  }
-  return lines.filter(l => l.quantity > 0);
+  const base = items.map(i => ({ productCode: i.code, quantity: i.qty }));
+  if (!coupons.length) return base.filter(l => l.quantity > 0);
+  const search = (ci, lines, attached) => {
+    if (ci === coupons.length) return [...lines.filter(l => l.quantity > 0), ...attached];
+    const c = coupons[ci];
+    const targets = couponTargets(c);
+    const seen = new Set();
+    for (const line of lines) {
+      if (line.quantity < 1 || seen.has(line.productCode) || !targets.includes(line.productCode)) continue;
+      seen.add(line.productCode);
+      const next = lines.map(l => l === line ? { ...l, quantity: l.quantity - 1 } : l);
+      const unit = { productCode: line.productCode, quantity: 1, couponId: c.id, ...(c.codes?.[0] ? { couponCode: c.codes[0] } : {}) };
+      const found = search(ci + 1, next, [...attached, unit]);
+      if (found) return found;
+    }
+    return null;
+  };
+  return search(0, base, []);
 }
 
 // calculate-price 返回金额单位为“分”
@@ -123,7 +140,9 @@ export class McpProvider {
   async nutrition() { return parseNutrition(unwrap(await this.call('list-nutrition-foods', {}))); }
   // 仅在 feast order --confirm <确认码> 时调用
   async createOrder({ storeCode, items, coupons = [], takeWayCode = 'take-in-store' }) {
-    return this.call('create-order', { storeCode, ...SCENE, takeWayCode, items: buildPriceItems(items, coupons) });
+    const lines = buildPriceItems(items, coupons);
+    if (!lines) throw new Error('优惠券无法挂到当前商品上');
+    return this.call('create-order', { storeCode, ...SCENE, takeWayCode, items: lines });
   }
 }
 
