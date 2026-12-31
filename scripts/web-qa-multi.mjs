@@ -85,3 +85,4 @@ await click(D, '#start'); await wait(200); await D.type('#fMe', 'X'); await tap(
 ok(await until(D, () => /连不上/.test(document.getElementById('toast').textContent) && document.getElementById('toast').classList.contains('on'), null, 12000) && await D.evaluate(() => !/#r=/.test(location.hash) && document.querySelector('#modeChip').classList.contains('warn')), 'fallback to link mode when sync is down (friendly DNS/network message)');
 await b.close(); await stopSync(); web.close();
 console.log(fails.length ? 'FAILS:\n' + fails.join('\n') : 'MULTI-CLIENT OK');
+if (fails.length) process.exitCode = 1;

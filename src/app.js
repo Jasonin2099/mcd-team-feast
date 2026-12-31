@@ -6,7 +6,7 @@ import { newTeam, addPick, removePicks, mergeItems, bestCoupons, splitBill, blam
 import { kcalOf } from './nutrition.js';
 import { THEMES } from './card.js';
 import { writeCard, renderTerminal } from './card.js';
-import { yuan } from './money.js';
+import { fen, yuan } from './money.js';
 import { fakeHash, padEnd } from './card-core.js';
 
 const DEMO_PICKS = [
@@ -20,18 +20,36 @@ const DEMO_PICKS = [
 export function parseArgs(argv) {
   const pos = [], opt = {};
   for (let i = 0; i < argv.length; i++) {
-    const a = argv[i];
-    if (a.startsWith('--')) { const [k, v] = a.slice(2).split('='); if (v !== undefined) opt[k] = v; else if (argv[i + 1] && !argv[i + 1].startsWith('--')) opt[k] = argv[++i]; else opt[k] = true; }
+    if (argv[i] == null) continue;
+    const a = String(argv[i]);
+    if (a.startsWith('--')) { const [k, v] = a.slice(2).split('='); if (v !== undefined) opt[k] = v; else if (argv[i + 1] != null && !String(argv[i + 1]).startsWith('--')) opt[k] = String(argv[++i]); else opt[k] = true; }
     else pos.push(a);
   }
   return { pos, opt };
 }
 
 const fakeShort = s => fakeHash(s).slice(0, 8);
-const padName = s => padEnd(String(s).slice(0, 10), 12);
+const padName = s => padEnd([...String(s)].slice(0, 10).join(''), 12);
 const stateFile = opt => opt.file || process.env.FEAST_FILE || '.feast.json';
-const load = opt => { const f = stateFile(opt); if (!existsSync(f)) throw new Error('还没有开团，先运行: feast new --store <门店编码>'); return JSON.parse(readFileSync(f, 'utf8')); };
+const load = opt => {
+  const f = stateFile(opt);
+  if (!existsSync(f)) throw new Error('还没有开团，先运行: feast new --store <门店编码>');
+  let team;
+  try { team = JSON.parse(readFileSync(f, 'utf8')); }
+  catch { throw new Error(`团状态文件无法解析，请重新 feast new（${f}）`); }
+  if (!team || typeof team !== 'object' || Array.isArray(team)) throw new Error('团状态文件格式不对，请重新 feast new');
+  if (!Array.isArray(team.picks)) throw new Error('团状态文件缺少点餐列表，请重新 feast new');
+  if (team.menu != null && !Array.isArray(team.menu)) throw new Error('团状态文件菜单格式不对，请重新 feast new');
+  for (const p of team.picks) {
+    if (!p || typeof p !== 'object') throw new Error('团状态里有无效的点餐记录');
+    const price = Number(p.price), qty = Number(p.qty);
+    if (!Number.isFinite(price) || !Number.isInteger(qty) || qty < 1) throw new Error('团状态里有无效的价格或数量');
+    p.price = price; p.qty = qty;
+  }
+  return team;
+};
 const save = (opt, s) => writeFileSync(stateFile(opt), JSON.stringify(s, null, 2));
+const requirePlan = best => { if (!best) throw new Error('计价失败，请确认点的餐品都在当前菜单里'); return best; };
 export const planCode = (team, plan) => createHash('sha1').update(JSON.stringify([team.store?.storeCode, mergeItems(team.picks), plan.combo.map(c => c.id)])).digest('hex').slice(0, 6);
 
 async function checkout(p, team, opt, out) {
@@ -39,7 +57,8 @@ async function checkout(p, team, opt, out) {
   const [menu, coupons, now] = [team.menu, await p.coupons(storeCode), await p.now().catch(() => null)];
   const items = mergeItems(team.picks);
   if (!items.length) throw new Error('还没人点餐，先 feast pick <名字> <餐品>');
-  const { best, tried } = await bestCoupons((its, cs) => p.price(storeCode, its, cs), items, coupons);
+  const { best: rawBest, tried } = await bestCoupons((its, cs) => p.price(storeCode, its, cs), items, coupons);
+  const best = requirePlan(rawBest);
   // 分账以“实付”为准：各人菜单价之和与实付的差额即为可分摊的优惠（菜单价可能已是活动价，避免重复扣减）
   const menuGross = team.picks.reduce((s, x) => s + Math.round(x.price * 100) * x.qty, 0);
   const fee = best.fee || 0;
@@ -91,17 +110,25 @@ export async function run(argv, out = console.log) {
     }
     case 'menu': {
       const team = load(opt);
+      if (!Array.isArray(team.menu) || !team.menu.length) throw new Error('还没有菜单，先 feast new');
       let cat = '';
-      for (const m of team.menu) { if (m.category !== cat) out(`\n[${cat = m.category}]`); out(`  ${m.code.padEnd(8)} ${m.name}  ¥${Number(m.price).toFixed(2)}`); }
+      for (const m of team.menu) {
+        if (m.category !== cat) out(`\n[${cat = m.category}]`);
+        const price = Number(m.price);
+        out(`  ${String(m.code ?? '').padEnd(8)} ${m.name ?? ''}  ¥${Number.isFinite(price) ? yuan(fen(price)) : '—'}`);
+      }
       return team.menu;
     }
     case 'pick': {
       const [, who, q, qty] = pos;
       if (!who || !q) throw new Error('用法: feast pick <名字> <餐品名或编码> [数量]');
-      const team = load(opt); const item = addPick(team, team.menu, who, q, Number(qty || 1)); save(opt, team);
-      out(`👍 ${who} +1 ${item.name}×${qty || 1}`); return team;
+      const team = load(opt); const n = Number(qty || 1); const item = addPick(team, team.menu, who, q, n); save(opt, team);
+      out(`👍 ${who} +1 ${item.name}×${n}`); return team;
     }
-    case 'drop': { const team = load(opt); const n = removePicks(team, pos[1]); save(opt, team); out(`🗑  删除 ${pos[1]} 的 ${n} 项`); return team; }
+    case 'drop': {
+      if (!pos[1]) throw new Error('用法: feast drop <名字>');
+      const team = load(opt); const n = removePicks(team, pos[1]); save(opt, team); out(`🗑  删除 ${pos[1]} 的 ${n} 项`); return team;
+    }
     case 'list': {
       const team = load(opt);
       const bill = splitBill(team.picks, { organizer: team.organizer });
@@ -113,7 +140,8 @@ export async function run(argv, out = console.log) {
       const team = load(opt);
       const coupons = await p.coupons(team.store.storeCode);
       const items = mergeItems(team.picks);
-      const { best } = await bestCoupons((its, cs) => p.price(team.store.storeCode, its, cs), items, coupons);
+      const { best: rawBest } = await bestCoupons((its, cs) => p.price(team.store.storeCode, its, cs), items, coupons);
+      const best = requirePlan(rawBest);
       const code = planCode(team, best);
       if (opt.confirm !== code) throw new Error(`为防误下单，必须带上当前方案的确认码：feast order --confirm ${code}（先 feast checkout 核对账单）`);
       const r = await p.createOrder({ storeCode: team.store.storeCode, items, coupons: best.combo, takeWayCode: opt.takeway || 'take-in-store' });
@@ -143,11 +171,14 @@ export async function run(argv, out = console.log) {
     case 'diff': {
       const team = load(opt);
       out(`diff --feast a/群接龙.txt b/feast.lock\n--- a/群接龙.txt\n+++ b/feast.lock\n@@ ${team.store?.storeName || ''} @@`);
-      for (const pk of team.picks) out(`+ ${pk.who}: ${pk.name}×${pk.qty}  ¥${(pk.price * pk.qty).toFixed(2)}`);
+      for (const pk of team.picks) out(`+ ${pk.who}: ${pk.name}×${pk.qty}  ¥${yuan(fen(pk.price) * pk.qty)}`);
       out(`- 30 条群消息、3 次 @全体成员、1 个被漏掉的同事`);
       return team.picks;
     }
-    case 'tools': { const t = await p.c.listTools(); t.forEach(x => out(`${x.name}\t${JSON.stringify(x.inputSchema?.properties || {})}`)); return t; }
+    case 'tools': {
+      if (!p.c) throw new Error('tools 需要真实 MCP，请去掉 --mock 并设置 MCD_MCP_TOKEN');
+      const t = await p.c.listTools(); t.forEach(x => out(`${x.name}\t${JSON.stringify(x.inputSchema?.properties || {})}`)); return t;
+    }
     default: throw new Error(`未知命令 ${cmd}\n${HELP}`);
   }
 }
