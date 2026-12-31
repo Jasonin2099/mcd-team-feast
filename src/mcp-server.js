@@ -17,9 +17,11 @@ const TOOLS = [
 
 function toArgv(name, a, mock) {
   const f = (k, v) => (v == null || v === '' ? [] : [`--${k}`, String(v)]);
-  const base = { feast_stores: ['stores', ...(a.keyword ? [a.keyword] : []), ...f('city', a.city)],
+  const s = v => (v == null ? '' : String(v));
+  const qty = a.qty == null || a.qty === '' ? 1 : a.qty;
+  const base = { feast_stores: ['stores', ...(a.keyword ? [s(a.keyword)] : []), ...f('city', a.city)],
     feast_new: ['new', ...f('store', a.store), ...f('title', a.title), ...f('by', a.organizer), ...f('near', a.near), ...f('city', a.city)],
-    feast_menu: ['menu'], feast_pick: ['pick', a.who, a.item, String(a.qty || 1)], feast_drop: ['drop', a.who], feast_list: ['list'],
+    feast_menu: ['menu'], feast_pick: ['pick', s(a.who), s(a.item), String(qty)], feast_drop: ['drop', s(a.who)], feast_list: ['list'],
     feast_checkout: ['checkout', ...f('theme', a.theme), ...f('out', a.out)], feast_blame: ['blame'] }[name];
   if (!base) throw new Error(`未知工具 ${name}`);
   return mock ? [...base, '--mock'] : base;
@@ -32,8 +34,8 @@ export async function handle(msg, { mock }) {
   if (method === 'tools/list') return ok({ tools: TOOLS });
   if (method === 'tools/call') {
     const lines = [];
-    try { await run(toArgv(params.name, params.arguments || {}, mock), s => lines.push(String(s).replace(/\x1b\[[0-9;]*m/g, ''))); return ok({ content: [{ type: 'text', text: lines.join('\n') }] }); }
-    catch (e) { return ok({ content: [{ type: 'text', text: '❌ ' + e.message }], isError: true }); }
+    try { await run(toArgv(params?.name, params?.arguments || {}, mock), s => lines.push(String(s).replace(/\x1b\[[0-9;]*m/g, ''))); return ok({ content: [{ type: 'text', text: lines.join('\n') }] }); }
+    catch (e) { return ok({ content: [{ type: 'text', text: '❌ ' + (e?.message || e) }], isError: true }); }
   }
   if (method === 'ping') return ok({});
   if (id === undefined) return null; // 通知
@@ -44,8 +46,13 @@ export function serve({ mock = false } = {}) {
   const rl = createInterface({ input: process.stdin });
   rl.on('line', async line => {
     if (!line.trim()) return;
-    let msg; try { msg = JSON.parse(line); } catch { return; }
-    const res = await handle(msg, { mock });
+    let msg; try { msg = JSON.parse(line); } catch {
+      process.stdout.write(JSON.stringify({ jsonrpc: '2.0', id: null, error: { code: -32700, message: 'Parse error' } }) + '\n');
+      return;
+    }
+    let res;
+    try { res = await handle(msg, { mock }); }
+    catch (e) { res = { jsonrpc: '2.0', id: msg?.id ?? null, error: { code: -32603, message: String(e?.message || e) } }; }
     if (res) process.stdout.write(JSON.stringify(res) + '\n');
   });
   return new Promise(r => rl.on('close', r));

@@ -7,9 +7,16 @@ let _qr; function qrPath() { if (_qr) return _qr; const q = qrcode(0, 'M'); q.ad
 export function qrSVG(x, y, size, fg = '#111', bg = '#fff') { const { d, n } = qrPath(); const k = size / (n + 2); return `<g transform="translate(${x} ${y})"><rect width="${size}" height="${size}" rx="4" fill="${bg}"/><path transform="translate(${k} ${k}) scale(${k})" d="${d}" fill="${fg}" shape-rendering="crispEdges"/></g>`; }
 // 梗签名字号：按显示宽度自适应，保证一行放下
 const signFs = (sign, maxW, base) => { const w = width(sign); return Math.max(10, Math.min(base, Math.floor(maxW / (w * 0.6)))); };
-export const yuan = f => (f / 100).toFixed(2);
+export const yuan = f => (Number.isFinite(Number(f)) ? Number(f) / 100 : 0).toFixed(2);
 export const esc = s => String(s).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
-export const cw = c => (c.charCodeAt(0) > 255 ? 2 : 1);
+// 半角片假名 / 半角韩文按 1 列，其余非 ASCII（汉字、假名、emoji）按 2 列
+export const cw = c => {
+  const n = String(c).codePointAt(0);
+  if (n <= 255) return 1;
+  if (n >= 0xff61 && n <= 0xff9f) return 1;
+  if (n >= 0xffa0 && n <= 0xffdc) return 1;
+  return 2;
+};
 export const width = s => [...String(s)].reduce((w, c) => w + cw(c), 0);
 export const padEnd = (s, n) => s + ' '.repeat(Math.max(0, n - width(s)));
 export const clip = (s, n) => { let out = '', w = 0; for (const c of String(s)) { if (w + cw(c) > n - 1) return out + '…'; out += c; w += cw(c); } return out; };

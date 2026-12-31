@@ -128,3 +128,4 @@ for (const lang of ['en', 'ja']) { const p = await page(360, 780, 'light', lang)
   const files = fs.readdirSync(dl); if (files.length < 3) problems.push('downloads: ' + files.join(',')); console.log('downloads', files, st); await p.close(); }
 await b.close(); srv?.close();
 console.log(problems.length ? 'PROBLEMS:\n' + problems.join('\n') : 'ALL CHECKS PASSED');
+if (problems.length) process.exitCode = 1;

@@ -1,5 +1,6 @@
 // 梗签名：给账单卡加一句程序员梗。纯函数，CLI 与网页共用。
 // 原则：不冒犯、不涉政、不贬低品牌、不暗示任何官方赞助。
+import { cw } from './card-core.js';
 export const SIGN_MAX = 36; // 按显示宽度计（中文算 2）
 
 // tags：m 早餐 / a 下午 / n 深夜 / big 大团 / small 小团 / save 省得多 / kcal 热量高 / any 随时
@@ -41,7 +42,7 @@ export const SIGNS = [
 export function cleanSign(s, max = SIGN_MAX) {
   let out = '', w = 0;
   for (const c of String(s ?? '').replace(/[\u0000-\u001f\u007f\u2028\u2029<>]/g, '').replace(/\s+/g, ' ').trim()) {
-    const cw = c.codePointAt(0) > 255 ? 2 : 1; if (w + cw > max) break; out += c; w += cw;
+    const wch = cw(c); if (w + wch > max) break; out += c; w += wch;
   }
   return out;
 }
